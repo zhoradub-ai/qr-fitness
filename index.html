@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>QR Fitness — Бесплатные тренировки → Подписка → Каталоги</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .badge { @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-gray-100 text-gray-700; }
+    .card { @apply bg-white rounded-2xl shadow-md p-4; }
+    .btn { @apply inline-flex items-center justify-center px-4 py-2 rounded-2xl font-semibold shadow; }
+    .btn-primary { @apply bg-black text-white hover:bg-gray-800; }
+    .btn-ghost { @apply bg-gray-100 text-gray-800 hover:bg-gray-200; }
+    .grid-auto { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 1rem; }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-900">
+  <div class="max-w-6xl mx-auto p-4 sm:p-6">
+    <header class="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between mb-6">
+      <div>
+        <h1 class="text-2xl sm:text-3xl font-bold">QR Fitness</h1>
+        <p class="text-gray-600">10 бесплатных тренировок → Оформить подписку → Полный доступ к каталогам</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="campaignBadge" class="badge hidden"></span>
+        <button id="catalogBtn" class="btn btn-ghost">Каталоги</button>
+        <button id="freeBtn" class="btn btn-ghost">Бесплатные 10</button>
+        <button id="subscribeBtn" class="btn btn-primary"></button>
+      </div>
+    </header>
+
+    <!-- FREE AREA -->
+    <section id="freeArea" class="space-y-4">
+      <div class="card">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-semibold">10 бесплатных тренировок</h2>
+            <p class="text-gray-600">Каждая по ≈ 1 минуте. После просмотра всех — откроется кнопка подписки.</p>
+          </div>
+          <div class="text-right">
+            <div class="text-sm text-gray-500">Просмотрено: <span id="watchedCount">0</span>/10</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="freeGrid" class="grid-auto"></div>
+    </section>
+
+    <!-- SUBSCRIBE AREA / CTA -->
+    <section id="subscribeArea" class="space-y-4 hidden">
+      <div class="card text-center">
+        <h2 class="text-xl font-semibold mb-2">Оформить подписку</h2>
+        <p class="text-gray-600 mb-4">Подписка открывает полный доступ ко всем каталогам тренировок с оборудованием, пока она активна.</p>
+        <div class="flex items-center justify-center gap-2">
+          <a id="checkoutLink" class="btn btn-primary" href="#">Перейти к оплате</a>
+          <button id="simulateReturn" class="btn btn-ghost" title="Для теста без оплаты">Симулировать успешную оплату</button>
+        </div>
+        <p class="text-xs text-gray-500 mt-3">После оплаты вы вернётесь по адресу
+          <code>?subscribed=true</code> и доступ к каталогам включится автоматически.</p>
+      </div>
+    </section>
+
+    <!-- CATALOGS (LOCKED/UNLOCKED) -->
+    <section id="catalogsArea" class="space-y-4 hidden">
+      <div class="card">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-semibold">Каталоги тренировок с оборудованием</h2>
+            <p id="catalogHint" class="text-gray-600"></p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="badge">Доступ: <span id="accessState">ограничен</span></span>
+          </div>
+        </div>
+      </div>
+      <div id="catalogsGrid" class="space-y-6"></div>
+    </section>
+
+    <footer class="mt-10 text-center text-xs text-gray-500">
+      <p>© <span id="year"></span> QR Fitness. MVP без бэкенда (GitHub Pages + localStorage). Готов к встраиванию через iframe.</p>
+    </footer>
+  </div>
+
+  <script>
+    // ------------------ CONFIG (редактируйте под себя) ------------------
+    const STRIPE_CHECKOUT_URL = "https://buy.stripe.com/test_123456789"; // Замените на ваш Checkout link
+
+    // 10 бесплатных тренировки (пример, замените src/poster на свои ссылки)
+    const FREE_WORKOUTS = Array.from({length: 10}).map((_, i) => ({
+      id: `free-${i+1}`,
+      title: `Тренировка ${i+1}`,
+      duration: "~1:00",
+      desc: "Разминка + базовое упражнение. Подходит для новичков.",
+      src: `https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4`,
+      poster: `https://images.unsplash.com/photo-1598970434795-0c54fe7c0642?q=80&w=600&auto=format&fit=crop`
+    }));
+
+    // Каталоги для подписчиков
+    const CATALOGS = [
+      { name: "Гантели", tag: "dumbbells", items: [
+        { id: "db-1", title: "Full Body 1", src: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" },
+        { id: "db-2", title: "Upper 2", src: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" },
+        { id: "db-3", title: "Lower 3", src: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" },
+      ]},
+      { name: "Резинки", tag: "bands", items: [
+        { id: "bd-1", title: "Mobility Flow", src: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" },
+        { id: "bd-2", title: "Core Fire", src: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" },
+      ]},
+      { name: "Штанга", tag: "barbell", items: [
+        { id: "bb-1", title: "Strength A", src: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" },
+        { id: "bb-2", title: "Strength B", src: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" },
+      ]},
+    ];
+
+    // ------------------ STATE ------------------
+    const params = new URLSearchParams(location.search);
+    const state = {
+      isSubscribed: JSON.parse(localStorage.getItem('qrfit:isSubscribed') || 'false'),
+      watched: JSON.parse(localStorage.getItem('qrfit:watched') || '{}'), // {id: true}
+      campaign: params.get('campaign') || params.get('qr') || null,
+    };
+
+    // Success callback imitation (?subscribed=true)
+    if (params.get('subscribed') === 'true') {
+      state.isSubscribed = true;
+      localStorage.setItem('qrfit:isSubscribed', 'true');
+      // чистим маркер, чтобы ссылка была аккуратнее при расшаривании
+      params.delete('subscribed');
+      history.replaceState({}, '', `${location.pathname}?${params}`);
+    }
+
+    // ------------------ ELEMENTS ------------------
+    const yearEl = document.getElementById('year');
+    const watchedCountEl = document.getElementById('watchedCount');
+    const freeGridEl = document.getElementById('freeGrid');
+    const catalogsGridEl = document.getElementById('catalogsGrid');
+    const accessStateEl = document.getElementById('accessState');
+    const subscribeBtn = document.getElementById('subscribeBtn');
+    const subscribeArea = document.getElementById('subscribeArea');
+    const freeArea = document.getElementById('freeArea');
+    const catalogsArea = document.getElementById('catalogsArea');
+    const freeBtn = document.getElementById('freeBtn');
+    const catalogBtn = document.getElementById('catalogBtn');
+    const checkoutLink = document.getElementById('checkoutLink');
+    const simulateReturnBtn = document.getElementById('simulateReturn');
+    const catalogHintEl = document.getElementById('catalogHint');
+    const campaignBadge = document.getElementById('campaignBadge');
+
+    // ------------------ INIT UI ------------------
+    yearEl.textContent = new Date().getFullYear();
+    checkoutLink.href = STRIPE_CHECKOUT_URL;
+
+    if (state.campaign) {
+      campaignBadge.classList.remove('hidden');
+      campaignBadge.textContent = `Кампания: ${state.campaign}`;
+    }
+
+    function renderFree() {
+      freeGridEl.innerHTML = '';
+      let watchedCount = 0;
+      FREE_WORKOUTS.forEach(w => {
+        const isWatched = !!state.watched[w.id];
+        if (isWatched) watchedCount++;
+        const card = document.createElement('div');
+        card.className = 'card flex flex-col gap-3';
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h3 class="font-semibold">${w.title}</h3>
+              <p class="text-sm text-gray-500">${w.desc}</p>
+            </div>
+            <span class="badge">${w.duration}</span>
+          </div>
+          <video class="rounded-xl w-full" controls preload="metadata" poster="${w.poster}">
+            <source src="${w.src}" type="video/mp4" />
+          </video>
+          <div class="flex items-center justify-between">
+            <span class="text-xs ${isWatched ? 'text-green-600' : 'text-gray-500'}">${isWatched ? 'Просмотрено' : 'Ещё не просмотрено'}</span>
+            <button data-id="${w.id}" class="markWatched btn btn-ghost text-xs">Отметить как просмотрено</button>
+          </div>
+        `;
+        // авто-отметка по окончанию видео
+        const video = card.querySelector('video');
+        video.addEventListener('ended', () => markWatched(w.id));
+        // ручная отметка
+        card.querySelector('.markWatched').addEventListener('click', () => markWatched(w.id));
+        freeGridEl.appendChild(card);
+      });
+      watchedCountEl.textContent = watchedCount;
+
+      // Показываем CTA на подписку, как только все 10 просмотрены
+      if (watchedCount >= FREE_WORKOUTS.length && !state.isSubscribed) {
+        subscribeArea.classList.remove('hidden');
+      } else {
+        subscribeArea.classList.add('hidden');
+      }
+    }
+
+    function markWatched(id) {
+      state.watched[id] = true;
+      localStorage.setItem('qrfit:watched', JSON.stringify(state.watched));
+      renderFree();
+      updateSubscribeButton();
+    }
+
+    function updateSubscribeButton() {
+      subscribeBtn.textContent = state.isSubscribed ? 'Подписка активна' : 'Оформить подписку';
+      subscribeBtn.disabled = state.isSubscribed;
+      accessStateEl.textContent = state.isSubscribed ? 'полный' : 'ограничен';
+      catalogHintEl.textContent = state.isSubscribed
+        ? 'Подписка активна — вам открыт полный каталог.'
+        : 'Чтобы открыть весь каталог, оформите подписку. После успешной оплаты доступ включится автоматически.';
+    }
+
+    function renderCatalogs() {
+      catalogsGridEl.innerHTML = '';
+      CATALOGS.forEach(cat => {
+        const section = document.createElement('div');
+        section.className = 'card';
+        section.innerHTML = `
+          <div class="flex items-start justify-between mb-3">
+            <div>
+              <h3 class="font-semibold text-lg">${cat.name}</h3>
+              <p class="text-sm text-gray-500">Тренировки: ${cat.items.length}</p>
+            </div>
+            <span class="badge">#${cat.tag}</span>
+          </div>
+          <div class="grid-auto"></div>
+        `;
+        const grid = section.querySelector('.grid-auto');
+        cat.items.forEach(item => {
+          const locked = !state.isSubscribed;
+          const card = document.createElement('div');
+          card.className = 'card';
+          card.innerHTML = `
+            <div class="flex items-center justify-between mb-2">
+              <h4 class="font-semibold">${item.title}</h4>
+              ${locked ? '<span class="badge">Заблокировано</span>' : ''}
+            </div>
+            ${locked ? '<div class="text-sm text-gray-500">Оформите подписку, чтобы смотреть.</div>' : `
+              <video class="rounded-xl w-full" controls preload="metadata">
+                <source src="${item.src}" type="video/mp4" />
+              </video>
+            `}
+          `;
+          grid.appendChild(card);
+        });
+        catalogsGridEl.appendChild(section);
+      });
+    }
+
+    // ------------------ NAV ------------------
+    function show(section) {
+      freeArea.classList.toggle('hidden', section !== 'free');
+      catalogsArea.classList.toggle('hidden', section !== 'catalogs');
+      subscribeArea.classList.add('hidden'); // по умолчанию скрыто; покажется авто после 10/10
+    }
+
+    freeBtn.addEventListener('click', () => show('free'));
+    catalogBtn.addEventListener('click', () => show('catalogs'));
+
+    subscribeBtn.addEventListener('click', () => {
+      if (!state.isSubscribed) {
+        // открываем блок подписки
+        subscribeArea.scrollIntoView({ behavior: 'smooth' });
+        subscribeArea.classList.remove('hidden');
+      }
+    });
+
+    simulateReturnBtn.addEventListener('click', () => {
+      // Имитация успешной оплаты без платёжки (для теста, демо)
+      state.isSubscribed = true;
+      localStorage.setItem('qrfit:isSubscribed', 'true');
+      updateSubscribeButton();
+      renderCatalogs();
+      show('catalogs');
+    });
+
+    // ------------------ FIRST RENDER ------------------
+    renderFree();
+    updateSubscribeButton();
+    renderCatalogs();
+    show('free');
+  </script>
+</body>
+</html>
